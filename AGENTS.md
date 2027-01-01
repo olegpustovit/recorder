@@ -49,6 +49,15 @@ Bug fixes go to the root cause in the shared function (e.g. fix `TimeMap`/`Timel
 
 ## Commands
 
+Run `make check` before merging on an owner Mac with Xcode selected and a working Metal GPU.
+It runs the isolated installer fixtures, Swift tests, an ad-hoc app build, strict signature verification,
+and the permission, identity and export selftests. Do not use `make install` for verification.
+
+For distribution, follow [Releasing Recorder](docs/RELEASING.md). The separate `v*` tag workflow
+still publishes releases. For a local universal DMG, install `create-dmg` and run `scripts/release-dmg.sh`
+on the tagged checkout with a Developer ID Application `SIGN_ID` and a stored `NOTARY_PROFILE`.
+Never distribute the ad-hoc check build or push a tag to test packaging.
+
 ```
 make build                 # swift build -c release   (CONFIG=debug for debug)
 make test                  # all tests

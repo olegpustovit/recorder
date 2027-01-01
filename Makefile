@@ -22,7 +22,7 @@ UNLOCK   := kc="$$HOME/Library/Keychains/login.keychain-db"; security show-keych
 CONFIG   ?= release
 GALLERY_PNG ?= build/signal-ui-gallery.png
 
-.PHONY: build test app mcp-smoke run dev gallery gallery-advanced gallery-png install uninstall clean cert
+.PHONY: build test check app mcp-smoke run dev gallery gallery-advanced gallery-png install uninstall clean cert
 build:
 	swift build --build-system native -c $(CONFIG)
 
@@ -30,6 +30,17 @@ build:
 # make test FILTER=timeMap  -> one test / suite
 test:
 	swift test --build-system native $(TESTFLAGS) $(if $(FILTER),--filter $(FILTER))
+
+# Local PR gate. Don't unlock a signing keychain or install the test bundle.
+check: APP := build/check/Recorder.app
+check:
+	ruby scripts/test-install.rb
+	$(MAKE) test
+	$(MAKE) app APP="$(APP)" SIGN_ID=- SIGN_KC=
+	codesign --verify --deep --strict "$(APP)"
+	@set -e; for test in permission-refresh identity-migration export-colors export-sheet; do \
+		"$(APP)/Contents/MacOS/Recorder" --selftest "$$test"; \
+	done
 
 app: build
 	@[ ! -e "$(SIGN_KC)" ] || security unlock-keychain -p "" "$(SIGN_KC)"
