@@ -31,7 +31,7 @@ Dir.mktmpdir('recorder-signature-test-') do |dir|
   puts 'native codesign: inline requirements parsed; missing certificate rejected: OK'
 end
 
-%w[success signature quit replace restore reset legacy].each do |scenario|
+%w[success same-signer signature quit replace restore reset].each do |scenario|
   Dir.mktmpdir('recorder-install-test-') do |dir|
     apps = File.join(dir, 'Applications')
     bin = File.join(dir, 'bin')
@@ -50,6 +50,10 @@ end
       scenario = ENV.fetch('SCENARIO')
       case name
       when 'codesign'
+        if ARGV.first == '-dvv'
+          previous = ARGV.last.end_with?('/Applications/Recorder.app') && scenario != 'same-signer'
+          warn previous ? 'Authority=Old signer' : 'Authority=Recorder Dev'
+        end
         exit 1 if scenario == 'signature'
       when 'osascript'
         STDIN.read
@@ -60,7 +64,6 @@ end
         FileUtils.mv(ARGV[0], ARGV[1])
       when 'tccutil'
         exit 1 if scenario == 'reset' && ARGV.last == 'space.microapps.recorder'
-        exit 1 if scenario == 'legacy' && ARGV.last == 'sh.nexo.recorder'
       end
     RUBY
     %w[codesign osascript mv tccutil lsregister].each do |name|
@@ -70,17 +73,19 @@ end
     end
     env = { 'PATH' => "#{bin}:#{ENV.fetch('PATH')}", 'CALLS' => "#{dir}/calls", 'SCENARIO' => scenario }
     output, status = Open3.capture2e(env, 'sh', runner, chdir: dir)
-    expected_success = %w[success legacy].include?(scenario)
+    expected_success = %w[success same-signer].include?(scenario)
     abort "#{scenario}: unexpected exit\n#{output}" unless status.success? == expected_success
     expected_version = %w[signature quit replace restore].include?(scenario) ? 'old' : 'new'
     version_file = scenario == 'restore' ? Dir.glob("#{apps}/.Recorder-install.*/Previous.app/version").first : "#{apps}/Recorder.app/version"
     abort "#{scenario}: installed app lost" unless version_file && File.read(version_file) == expected_version
     calls = File.readlines("#{dir}/calls", chomp: true)
     resets = calls.select { |line| line.start_with?('tccutil|') }
-    expected_resets = expected_version == 'old' ? [] :
-      %w[ScreenCapture Accessibility Camera Microphone].flat_map { |service|
-        %w[space.microapps.recorder sh.nexo.recorder].map { |id| "tccutil|reset|#{service}|#{id}" }
-      }
+    services = case scenario
+               when 'success' then %w[ScreenCapture Accessibility Camera Microphone]
+               when 'reset' then %w[ScreenCapture] # First error stops installation.
+               else []
+               end
+    expected_resets = services.map { |service| "tccutil|reset|#{service}|space.microapps.recorder" }
     abort "#{scenario}: wrong reset scope #{resets}" unless resets == expected_resets
     abort 'Missing signing requirement' unless calls.any? { |line| line.include?('certificate leaf[subject.CN] = "Recorder Dev"') }
     puts "install #{scenario}: OK"
